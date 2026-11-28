@@ -177,6 +177,11 @@ Raw values are expanded when the popup opens, before `display-popup` runs, so
 `#{popup_*}` variables are not available in them — use `client_height` math
 or the named anchors instead.
 
+## Support
+
+If tmux-cmdline is useful to you, consider giving it a ⭐ on
+[GitHub](https://github.com/davychhouk/tmux-cmdline) — it helps others find it.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
