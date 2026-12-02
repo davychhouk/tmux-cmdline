@@ -4,7 +4,8 @@ Popup replacement for tmux's `prefix + :` command prompt, with syntax
 highlighting, tab completion, and history. Themed through tmux options;
 Catppuccin-aware.
 
-<img width="1511" height="949" alt="image" src="https://github.com/user-attachments/assets/8c5df83f-446a-4bed-9104-fec108aa53e7" />
+<img width="3012" height="1887" alt="image" src="https://github.com/user-attachments/assets/a30e4b8b-8762-40dd-b1f4-cf387144623b" />
+
 
 ## Features
 
