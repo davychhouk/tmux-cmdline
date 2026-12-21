@@ -36,7 +36,7 @@ case $event in
         state=${state#* }
         [ "${state#* }" = "0 0" ] || continue
         [ "$(($(date +%s) - ${state%% *}))" -gt "$idle" ] || continue
-        [ ! -e "$base" ] && [ ! -e "$base.active" ] && [ ! -e "$base.confirm" ] || continue
+        [ ! -e "$base" ] && [ ! -e "$base.active" ] && [ ! -e "$base.confirm" ] && [ ! -e "$base.saving" ] || continue
         mv "$base.pending" "$base.batch"
         "$(dirname "$0")/tmux-cmdline.sh" background "$base.batch" "$client"
         rm -f "$base.batch"

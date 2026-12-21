@@ -43,9 +43,9 @@ elif [ "$1" = alert ]; then
     END { while (n) print m[--n] }')
 fi
 
-if [ "$1" = alert ] || [ "$1" = background ]; then
-  [ -n "$messages" ] && [ "$(opt alert '' on)" != off ] || exit 0
-
+show_alert() {
+  level=$1
+  messages=$2
   case $level in
   success) color=$(opt alert-success '#{@thm_green}' green) ;;
   warning) color=$(opt alert-warning '#{@thm_yellow}' yellow) ;;
@@ -73,18 +73,58 @@ if [ "$1" = alert ] || [ "$1" = background ]; then
   [ "$timeout" -le 255 ] || timeout=255
   [ "$timeout" -ge 1 ] || timeout=1
 
-  # The alert replaces the status message; while one is shown tmux won't paint popup output.
-  [ "$1" = background ] || tmux display-message -c "$client" -d 1 ''
   # -y is the popup's bottom edge: h + 1 leaves one row above it.
   # Separate args run directly, not via default-shell (which may be fish).
   # shellcheck disable=SC2016 # expanded by the popup's sh
   tmux display-popup -c "$client" -E -w "$w" -h "$h" -x R -y "$((h + 1))" \
-    -e "TCU_BODY=$body" -e "TCU_TIMEOUT=$timeout" \
+    -e "TCU_BODY=$body" -e "TCU_TIMEOUT=$timeout" -e "TCU_PROGRESS=${3-}" \
     -b "$border" \
     -s "bg=$bg,fg=$fg" \
     -S "fg=$color,bg=$bg" \
     -T "#[align=centre]#[fg=$color,bold] $level " \
-    sh -c 'printf "\033[?25l%s" "$TCU_BODY"; stty -icanon -echo min 0 time "$TCU_TIMEOUT"; dd bs=1 count=1 >/dev/null 2>&1'
+    sh -c '
+      printf "\033[?25l%s" "$TCU_BODY"
+      if [ -n "$TCU_PROGRESS" ]; then
+        stty -echo
+        while [ -e "$TCU_PROGRESS" ]; do sleep 0.1; done
+      else
+        stty -icanon -echo min 0 time "$TCU_TIMEOUT"
+        dd bs=1 count=1 >/dev/null 2>&1
+      fi'
+}
+
+if [ "$1" = save ]; then
+  client=$3
+  save=$(tmux show-option -gqv @resurrect-save-script-path)
+  if [ "$(opt alert '' on)" = off ] || [ "$(opt background '' on)" = off ]; then
+    exec "$save"
+  fi
+
+  # Keep the save outside the popup so dismissing it cannot interrupt the write.
+  marker="$2.saving"
+  : >"$marker"
+  trap 'rm -f "$marker"' EXIT
+  show_alert info 'Saving...' "$marker" &
+  popup=$!
+  if TMUX_CMDLINE_SAVING=1 "$save" quiet; then
+    level=success
+    messages='Tmux environment saved!'
+  else
+    level=error
+    messages='Tmux environment save failed!'
+  fi
+  rm -f "$marker"
+  wait "$popup" || true
+  show_alert "$level" "$messages"
+  exit 0
+fi
+
+if [ "$1" = alert ] || [ "$1" = background ]; then
+  [ -n "$messages" ] && [ "$(opt alert '' on)" != off ] || exit 0
+
+  # Clear the foreground status message so tmux paints the popup.
+  [ "$1" = background ] || tmux display-message -c "$client" -d 1 ''
+  show_alert "$level" "$messages"
   exit 0
 fi
 

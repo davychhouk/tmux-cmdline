@@ -18,6 +18,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: sh tests/confirm.sh
       - run: sh tests/alerts.sh
+      - run: sh tests/save.sh
 
   build:
     strategy:

@@ -132,6 +132,21 @@ tmux bind-key : \
     run-shell -C "source-file '$command_file'" '\;' \
     run-shell "$root/scripts/tmux-cmdline.sh alert '$command_file' '#{client_name}'"
 
+# Resurrect emits status messages before hooks run. Use quiet mode for its own bindings.
+save=$(tmux show-option -gqv @resurrect-save-script-path)
+if [ -x "$save" ]; then
+    keys=$(tmux show-option -gqv @resurrect-save)
+    set -f
+    for key in ${keys:-C-s}; do
+        case $(tmux list-keys -T prefix "$key" 2>/dev/null || true) in
+        *" $key run-shell $save"|*" $key run-shell \"$save\""|*" $key run-shell "*"/scripts/tmux-cmdline.sh' save '"*)
+            tmux bind-key "$key" run-shell "'$root/scripts/tmux-cmdline.sh' save '$command_file' '#{client_name}'"
+            ;;
+        esac
+    done
+    set +f
+fi
+
 # Keep other plugins' hooks and reuse our slot on reload.
 tmux set-option -gq @tmux-cmdline-notify "$root/scripts/notify.sh"
 enabled='#{&&:#{!=:#{@tmux-cmdline-alert},off},#{!=:#{@tmux-cmdline-background},off}}'

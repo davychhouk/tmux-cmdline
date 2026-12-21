@@ -137,8 +137,7 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 ## Alerts
 
 Commands run with `prefix + :` show messages and errors immediately. Other
-`display-message` notifications, including tmux-resurrect save and restore
-messages, use the same top-right popup after two seconds of inactivity.
+`display-message` notifications, including tmux-resurrect restore messages, use the same top-right popup after two seconds of inactivity.
 On tmux 3.5 and newer, this also covers command errors shown to an attached
 client. Format queries (`display-message -p`) stay silent.
 
@@ -168,12 +167,17 @@ set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are 
 
 ### Plugin notifications
 
+Load tmux-cmdline after tmux-resurrect to show **Saving...** and the save
+result directly in the top-right popup. This applies to Resurrect's own save
+bindings (normally `prefix + Ctrl-s`). Custom bindings stay unchanged.
+Disabling background alerts restores Resurrect's native save messages.
+
 Continuum runs tmux-resurrect in quiet mode. To opt in to notifications for
 quiet saves, add the following to your tmux configuration. If you already
 use a post-save hook, add the conditional to your existing hook.
 
 ```tmux
-set -g @resurrect-hook-post-save-all 'if [ "$SCRIPT_OUTPUT" = quiet ]; then tmux display-message "Tmux environment saved!"; fi'
+set -g @resurrect-hook-post-save-all 'if [ "$SCRIPT_OUTPUT" = quiet ] && [ -z "${TMUX_CMDLINE_SAVING:-}" ]; then "$(tmux show-option -gqv @tmux-cmdline-notify)" success "Tmux environment saved!"; fi'
 ```
 
 Other scripts can send an explicit `info`, `success`, `warning` or `error`
@@ -218,8 +222,8 @@ cargo build --release
 tmux run-shell "$PWD/tmux-cmdline.tmux"
 ```
 
-Run `cargo test` for the editor tests. Run `sh tests/confirm.sh` and
-`sh tests/alerts.sh` for the isolated tmux tests. Rebuild after Rust changes and rerun
+Run `cargo test` for the editor tests. Run `sh tests/confirm.sh`, `sh tests/alerts.sh`
+and `sh tests/save.sh` for the isolated tmux tests. Rebuild after Rust changes and rerun
 `tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
 `scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
 
