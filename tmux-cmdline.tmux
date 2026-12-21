@@ -118,6 +118,13 @@ if [ ! -d "$command_dir" ]; then
 fi
 command_file="$command_dir/#{client_pid}"
 
+case $(tmux list-keys -T prefix x 2>/dev/null || true) in
+*' x confirm-before -p "kill-pane #P? (y/n)" kill-pane')
+    tmux bind-key -N 'Kill the active pane' x run-shell \
+        "'$root/scripts/tmux-cmdline.sh' confirm '#{client_name}' '#{pane_id}' '#{pane_index}'"
+    ;;
+esac
+
 tmux bind-key : \
     run-shell "$root/scripts/tmux-cmdline.sh '$command_file' '#{client_name}'" '\;' \
     run-shell -C "source-file '$command_file'" '\;' \

@@ -79,6 +79,10 @@ after changing the tmux or shell scripts. Run the unit tests with `cargo test`.
 
 ## Usage
 
+Press `prefix + x` to confirm closing the active pane in a centered popup.
+`y` or `Y` closes the pane shown. Any other key cancels. The plugin leaves
+custom or unbound `prefix + x` keys alone.
+
 Press `prefix + :` to open the popup.
 
 | Key               | Action                  |

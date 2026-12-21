@@ -72,6 +72,21 @@ if [ "$1" = alert ]; then
   exit 0
 fi
 
+accent=$(opt accent '#{@thm_blue}' cyan)
+if [ "$1" = confirm ]; then
+  # Keep the original pane ID even if another client changes focus.
+  # shellcheck disable=SC2016 # expanded by the popup's sh
+  exec tmux display-popup -c "$2" -E -x C -y C -w 30 -h 3 \
+    -b "$border" -s "bg=$bg,fg=$fg" -S "fg=$accent,bg=$bg" \
+    sh -c '
+      stty -icanon -echo min 1 || exit 1
+      printf "\033[?25l     kill-pane %s? (y/n) " "$2"
+      case $(dd bs=1 count=1 2>/dev/null) in
+        y|Y) tmux kill-pane -t "$1" ;;
+      esac
+    ' sh "$3" "$4"
+fi
+
 command_file=$1
 client=${2-}
 
@@ -83,7 +98,6 @@ if [ ! -x "$binary" ]; then
   exit 0
 fi
 
-accent=$(opt accent '#{@thm_blue}' cyan)
 prompt=$(opt prompt '' ' ')
 title=$(opt title '' ' Tmux Cmdline ')
 width=$(opt width '' '40%')
