@@ -3,21 +3,30 @@
 
 inner set-option -g @tmux-cmdline-alert-idle 1
 inner set-option -g @tmux-cmdline-alert-timeout 1500
-pid=$(inner display-message -p '#{client_pid}')
+pid=$(inner list-clients -F '#{client_pid}')
+check_queue() {
+  if [ "$1" = pending ] && [ -s "$tmp/$pid.pending" ]; then return 0; fi
+  if [ "$1" = empty ] && [ ! -e "$tmp/$pid.pending" ]; then return 0; fi
+  echo "Unexpected notification queue state during $2" >&2
+  ls -la "$tmp" >&2
+  outer capture-pane -p >&2
+  exit 1
+}
+inner display-message -p "silent query" >/dev/null
 [ "$(inner show-option -gv @test-hook)" = ran ]
 [ "$(inner show-hooks -g after-display-message | grep -c @tmux-cmdline-notify)" = 1 ]
-[ ! -e "$tmp/$pid.pending" ]
+check_queue empty query
 
 inner set-option -g @tmux-cmdline-alert off
 inner display-message disabled
-[ ! -e "$tmp/$pid.pending" ]
+check_queue empty disabled-alerts
 inner set-option -g @tmux-cmdline-alert on
 inner set-option -g @tmux-cmdline-background off
 inner display-message disabled
-[ ! -e "$tmp/$pid.pending" ]
+check_queue empty disabled-background
 inner set-option -g @tmux-cmdline-background on
 inner display-message ' | Saving...'
-[ ! -e "$tmp/$pid.pending" ]
+check_queue empty spinner
 
 # Typing keeps a burst queued. The two completion messages should collapse.
 inner display-message 'Tmux environment saved!'
@@ -26,17 +35,18 @@ for key in a b c d e f; do
   outer send-keys "$key"
   sleep 0.4
 done
-[ -s "$tmp/$pid.pending" ]
+check_queue pending typing
 wait_for ' success '
 [ "$(outer capture-pane -p | grep -c 'Tmux environment saved!')" = 1 ]
 wait_for ' success ' hidden
 
+echo "Checking deferred delivery during pane confirmation"
 outer send-keys C-b x
 wait_for '(Y)es'
 inner display-message 'Tmux restore complete!'
 sleep 3
 wait_for '(Y)es'
-[ -s "$tmp/$pid.pending" ]
+check_queue pending confirmation
 outer send-keys n
 wait_for ' success '
 wait_for 'Tmux restore complete!'
@@ -55,7 +65,7 @@ outer send-keys C-b :
 wait_for ' info '
 wait_for foreground
 wait_for ' info ' hidden
-[ ! -e "$tmp/$pid.pending" ]
+check_queue empty foreground
 
 inner run-shell '#{q:@tmux-cmdline-notify} warning "watch out"'
 wait_for ' warning '
