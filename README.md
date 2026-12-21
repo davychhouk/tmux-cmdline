@@ -1,15 +1,14 @@
 # tmux-cmdline
 
-Popup replacement for tmux's `prefix + :` command prompt, with syntax
-highlighting, tab completion, and history. Themed through tmux options;
-Catppuccin-aware.
+tmux-cmdline replaces tmux's `prefix + :` prompt with a floating command line.
+Get syntax highlighting and command validation as you type, complete commands
+with `Tab`, and search your command history by typing a prefix and pressing `Up`.
 
-<img width="3012" height="1887" alt="image" src="https://github.com/user-attachments/assets/a30e4b8b-8762-40dd-b1f4-cf387144623b" />
-
+<img width="3012" height="1887" alt="Floating tmux command line" src="https://github.com/user-attachments/assets/a30e4b8b-8762-40dd-b1f4-cf387144623b" />
 
 ## Features
 
-- **Popup prompt** — replaces `prefix + :` with a floating input; commands
+- **Popup prompt** — replaces `prefix + :` with a floating input. Commands
   run with tmux's native parsing, so quoting and sequences behave as usual.
 - **Syntax highlighting** — commands, flags, strings, variables, formats, and
   comments are colored as you type.
@@ -22,7 +21,9 @@ Catppuccin-aware.
 - **Command history** — `Up`/`Down` (or `Ctrl-p`/`Ctrl-n`) cycle past
   commands, filtered by what you've typed, persisted across popups and tmux
   restarts.
-- **Alerts** — command output and errors appear in a notification alert.
+- **Alerts** — tmux status messages and errors appear in the top-right corner.
+- **Pane confirmation** — the default `prefix + x` binding opens a centered
+  `y/n` prompt before closing the active pane.
 - **Theming** — Catppuccin-aware colors, prompt, title, border, and width via
   tmux options.
 - **Positioning** — top/center/bottom anchors with a row offset, or any raw
@@ -35,6 +36,7 @@ Catppuccin-aware.
 - tmux 3.3 or newer
 - `curl` or `wget` to download a prebuilt binary, or a Rust toolchain as a
   fallback
+- `tar` and either `shasum` or `sha256sum` for prebuilt binaries
 - A [Nerd Font](https://www.nerdfonts.com/) for the default prompt glyph
   (or set your own with `@tmux-cmdline-prompt`)
 
@@ -65,21 +67,11 @@ Load the plugin from `~/.tmux.conf` and reload tmux:
 run-shell "/absolute/path/to/tmux-cmdline/tmux-cmdline.tmux"
 ```
 
-## Development
-
-Build and load the current checkout from the repository root:
-
-```sh
-cargo build --release
-tmux run-shell "$PWD/tmux-cmdline.tmux"
-```
-
-Press `prefix + :` to test it. Rebuild after Rust changes; rerun `run-shell`
-after changing the tmux or shell scripts. Run the unit tests with `cargo test`.
-
 ## Usage
 
-Press `prefix + :` to open the popup.
+Press `prefix + :` to open the command line. Try typing `display-mes`, press
+`Tab` to complete `display-message`, then type `Hello` and press `Enter`.
+Open the prompt again and press `Up` to recall the command.
 
 | Key               | Action                  |
 | ----------------- | ----------------------- |
@@ -108,7 +100,7 @@ space; several matches extend to their common prefix, then `Tab` / `Shift-Tab`
 cycle through them. Arguments are not completed.
 
 History navigation only shows entries starting with the text typed before the
-first `Up`; with nothing typed, it walks all history.
+first `Up` or `Ctrl-p`. An empty prompt matches all entries.
 
 Submitted commands are saved (last 100, empty and consecutive duplicates
 skipped) to `$XDG_STATE_HOME/tmux-cmdline/history`, falling back to
@@ -118,9 +110,14 @@ skipped) to `$XDG_STATE_HOME/tmux-cmdline/history`, falling back to
 set -g @tmux-cmdline-history-file "$HOME/.tmux-cmdline-history"
 ```
 
+**Pane confirmation.** If you use tmux's default `prefix + x` binding, a
+centered popup asks before closing the pane. If the popup won't fit, tmux
+asks in the status line instead. Only `y` or `Y` closes the pane.
+`Enter` and all other keys cancel. Custom bindings and unbound keys stay unchanged.
+
 ## Theming
 
-Colors default to catppuccin's `@thm_*` palette when present, otherwise to
+Colors default to Catppuccin's `@thm_*` palette when present, otherwise to
 plain terminal colors. Override any of these in `~/.tmux.conf` (values are
 format-expanded, so `#{@thm_*}` references work):
 
@@ -129,8 +126,8 @@ set -g @tmux-cmdline-accent "#{@thm_blue}"      # border, title, prompt, command
 set -g @tmux-cmdline-bg     "#{@thm_base}"      # popup background
 set -g @tmux-cmdline-fg     "#{@thm_fg}"        # input text
 set -g @tmux-cmdline-prompt " "                # prompt glyph
-set -g @tmux-cmdline-title  " Tmux Cmdline "    # popup title (centred)
-set -g @tmux-cmdline-width  "40%"               # popup width
+set -g @tmux-cmdline-title  " Tmux Cmdline "    # command prompt title
+set -g @tmux-cmdline-width  "40%"               # command prompt width
 set -g @tmux-cmdline-position "bottom"          # top | center | bottom (or raw -y value)
 set -g @tmux-cmdline-offset   "-6"              # rows to shift position: negative = up
 set -g @tmux-cmdline-border "rounded"           # popup border lines
@@ -155,20 +152,17 @@ set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are 
 
 ## Positioning
 
-`position` picks a named anchor; `offset` shifts it by signed rows (negative =
-up, positive = down):
+Set `position` to anchor the command line and `offset` to shift it up
+(negative) or down (positive). To center it exactly, use `center` with an
+offset of `0`.
 
 ```tmux
 set -g @tmux-cmdline-position "bottom"
 set -g @tmux-cmdline-offset   "-6"    # 6 rows above the usual bottom spot
 ```
 
-Named anchors compile to tmux format arithmetic — e.g. `bottom` with offset
-`-6` becomes `-y '#{e|+:#{popup_status_line_y},-6}'` — so tmux does the math
-at display time and the popup stays put when the terminal resizes.
-
-Anything other than `top`/`center`/`bottom` is passed to `display-popup -y`
-verbatim, so any raw value or format expression works:
+You can also pass a raw `display-popup -y` value or tmux format. This
+bypasses the offset.
 
 ```tmux
 set -g @tmux-cmdline-position "#{e|/:#{client_height},4}"  # quarter height
@@ -178,11 +172,25 @@ Raw values are expanded when the popup opens, before `display-popup` runs, so
 `#{popup_*}` variables are not available in them — use `client_height` math
 or the named anchors instead.
 
+## Development
+
+Build and load the current checkout from the repository root.
+
+```sh
+cargo build --release
+tmux run-shell "$PWD/tmux-cmdline.tmux"
+```
+
+Run `cargo test` for the editor tests and `sh tests/confirm.sh` to test pane
+confirmation on isolated tmux servers. Rebuild after Rust changes and rerun
+`tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
+`scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
+
 ## Support
 
 If tmux-cmdline is useful to you, consider giving it a ⭐ on
-[GitHub](https://github.com/davychhouk/tmux-cmdline) — it helps others find it.
+[GitHub](https://github.com/davychhouk/tmux-cmdline).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

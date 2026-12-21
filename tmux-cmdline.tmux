@@ -118,6 +118,15 @@ if [ ! -d "$command_dir" ]; then
 fi
 command_file="$command_dir/#{client_pid}"
 
+# Refresh our binding when a reload changes the installation path.
+confirm="/scripts/tmux-cmdline.sh' confirm '#{client_name}' '#{pane_id}' '#{pane_index}'"
+case $(tmux list-keys -T prefix x 2>/dev/null || true) in
+*' x confirm-before -p "kill-pane #P? (y/n)" kill-pane'|*" x run-shell \"'"*"$confirm\"")
+    tmux bind-key -N 'Kill the active pane' x run-shell \
+        "'$root$confirm"
+    ;;
+esac
+
 tmux bind-key : \
     run-shell "$root/scripts/tmux-cmdline.sh '$command_file' '#{client_name}'" '\;' \
     run-shell -C "source-file '$command_file'" '\;' \

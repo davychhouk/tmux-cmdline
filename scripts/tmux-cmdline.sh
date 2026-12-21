@@ -72,6 +72,40 @@ if [ "$1" = alert ]; then
   exit 0
 fi
 
+accent=$(opt accent '#{@thm_blue}' cyan)
+if [ "$1" = confirm ]; then
+  question="Close pane $4?"
+  size=$(tmux display-message -p -c "$2" '#{client_width}x#{client_height}')
+  cols=${size%x*}
+  rows=${size#*x}
+  width=$((${#question} + 8))
+  [ "$width" -ge 27 ] || width=27
+  [ "$width" -le 60 ] || width=60
+  [ "$width" -le "$((cols * 4 / 5))" ] || width=$((cols * 4 / 5))
+  [ "$width" -ge 15 ] || width=15
+  body=$(printf '%s\n' "$question" | fold -s -w "$((width - 8))" |
+    awk -v w="$((width - 2))" '{ sub(/ +$/, ""); printf "%*s%s\n", int((w-length)/2), "", $0 }')
+  height=$(($(printf '%s\n' "$body" | wc -l) + 7))
+
+  if [ "$width" -gt "$cols" ] || [ "$height" -gt "$rows" ]; then
+    exec tmux confirm-before -b -t "$2" -p "$question (y/n)" "kill-pane -t $3"
+  fi
+
+  # Keep the original pane ID even if another client changes focus.
+  # shellcheck disable=SC2016 # expanded by the popup's sh
+  exec tmux display-popup -c "$2" -E -x C -y C -w "$width" -h "$height" \
+    -b "$border" -s "bg=$bg,fg=$fg" -S "fg=$accent,bg=$bg" \
+    -T "#[align=centre]#[fg=$accent,bold]  Confirm  " \
+    sh -c '
+      stty -icanon -echo min 1 || exit 1
+      printf "\033[?25l\n\n%s\n\n" "$2"
+      printf "%*s(\033[1;31mY\033[0m)es   [\033[1;32mN\033[0m]o" "$3" ""
+      case $(dd bs=1 count=1 2>/dev/null) in
+        y|Y) tmux kill-pane -t "$1" ;;
+      esac
+    ' sh "$3" "$body" "$(((width - 2 - 12) / 2))"
+fi
+
 command_file=$1
 client=${2-}
 
@@ -83,7 +117,6 @@ if [ ! -x "$binary" ]; then
   exit 0
 fi
 
-accent=$(opt accent '#{@thm_blue}' cyan)
 prompt=$(opt prompt '' ' ')
 title=$(opt title '' ' Tmux Cmdline ')
 width=$(opt width '' '40%')
