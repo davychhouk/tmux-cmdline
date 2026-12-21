@@ -76,11 +76,13 @@ accent=$(opt accent '#{@thm_blue}' cyan)
 if [ "$1" = confirm ]; then
   # Keep the original pane ID even if another client changes focus.
   # shellcheck disable=SC2016 # expanded by the popup's sh
-  exec tmux display-popup -c "$2" -E -x C -y C -w 30 -h 3 \
+  exec tmux display-popup -c "$2" -E -x C -y C -w 48 -h 9 \
     -b "$border" -s "bg=$bg,fg=$fg" -S "fg=$accent,bg=$bg" \
     sh -c '
       stty -icanon -echo min 1 || exit 1
-      printf "\033[?25l     kill-pane %s? (y/n) " "$2"
+      printf "\033[?25l\033[2;4H\033[1mClose pane %s?\033[0m" "$2"
+      printf "\033[4;4HRunning commands may be interrupted."
+      printf "\033[6;16H\033[7m N  Cancel \033[0m   \033[1;31;7m Y  Close pane \033[0m"
       case $(dd bs=1 count=1 2>/dev/null) in
         y|Y) tmux kill-pane -t "$1" ;;
       esac
