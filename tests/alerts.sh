@@ -10,7 +10,7 @@ check_queue() {
   echo "Unexpected notification queue state during $2" >&2
   tmux -V >&2
   inner list-clients -F '#{client_name} #{client_pid} #{client_activity} #{client_prefix} #{pane_in_mode}' >&2
-  inner show-messages | head -25 >&2
+  inner show-messages | grep -F "command: display-popup " | head -3 >&2
   ls -la "$tmp" >&2
   outer capture-pane -p >&2
   exit 1
@@ -34,6 +34,7 @@ check_queue empty spinner
 # Typing keeps a burst queued. The two completion messages should collapse.
 inner display-message 'Tmux environment saved!'
 inner display-message 'Tmux environment saved!'
+check_queue pending capture
 for key in a b c d e f; do
   outer send-keys "$key"
   sleep 0.4
