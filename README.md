@@ -21,7 +21,8 @@ with `Tab`, and search your command history by typing a prefix and pressing `Up`
 - **Command history** — `Up`/`Down` (or `Ctrl-p`/`Ctrl-n`) cycle past
   commands, filtered by what you've typed, persisted across popups and tmux
   restarts.
-- **Alerts** — tmux status messages and errors appear in the top-right corner.
+- **Alerts** — command results appear in the top-right corner. Background
+  notifications wait until you pause typing.
 - **Pane confirmation** — the default `prefix + x` binding opens a centered
   `y/n` prompt before closing the active pane.
 - **Theming** — Catppuccin-aware colors, prompt, title, border, and width via
@@ -135,20 +136,56 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 
 ## Alerts
 
-Messages and errors from a command run through the popup (e.g.
-`can't find window`, `display-message` output, parse errors) are shown in a
-notification alert in the top-right corner. It closes after a timeout or on any
-key.
+Commands run with `prefix + :` show messages and errors immediately. Other
+`display-message` notifications, including tmux-resurrect save and restore
+messages, use the same top-right popup after two seconds of inactivity.
+On tmux 3.5 and newer, this also covers command errors shown to an attached
+client. Format queries (`display-message -p`) stay silent.
+
+Alerts follow the client tmux selected, including an explicit `-c` target.
+The plugin groups pending messages per client, collapses consecutive repeats
+and waits during prefix keys, copy mode and tmux-cmdline prompts. It checks
+for activity once per second while messages are queued. A native status
+message may briefly appear before the plugin clears it.
+
+**A visible popup consumes the key that dismisses it.** If you resume typing
+as it opens, that keystroke can be lost. Set `@tmux-cmdline-background` to
+`off` to keep only the immediate command-line popups.
 
 ```tmux
 set -g @tmux-cmdline-alert         "on"            # off keeps tmux's status-line message only
+set -g @tmux-cmdline-background    "on"            # off disables background popups
+set -g @tmux-cmdline-alert-idle    "2"             # seconds of inactivity
 set -g @tmux-cmdline-alert-timeout "3000"          # ms, max 25500
 set -g @tmux-cmdline-alert-error   "#{@thm_red}"   # border/title color on error
-set -g @tmux-cmdline-alert-info    "#{@thm_blue}"  # border/title color otherwise
+set -g @tmux-cmdline-alert-info    "#{@thm_blue}"  # ordinary messages
+set -g @tmux-cmdline-alert-success "#{@thm_green}" # save and restore completion
+set -g @tmux-cmdline-alert-warning "#{@thm_yellow}" # explicit warnings
 set -g @tmux-cmdline-alert-min-width  "40"         # cols or % of client width
 set -g @tmux-cmdline-alert-max-width  "80"         # cols or %; longer lines wrap
 set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are cut
 ```
+
+### Plugin notifications
+
+Continuum runs tmux-resurrect in quiet mode. To opt in to notifications for
+quiet saves, add the following to your tmux configuration. If you already
+use a post-save hook, add the conditional to your existing hook.
+
+```tmux
+set -g @resurrect-hook-post-save-all 'if [ "$SCRIPT_OUTPUT" = quiet ]; then tmux display-message "Tmux environment saved!"; fi'
+```
+
+Other scripts can send an explicit `info`, `success`, `warning` or `error`
+alert. Pass a client name as the optional third argument.
+
+```sh
+"$(tmux show-option -gqv @tmux-cmdline-notify)" warning "Disk space is low"
+```
+
+The plugin reads rendered messages from `tmux show-messages`. It needs a
+nonzero `message-limit`. Messages that bypass these hooks, including ordinary
+pane output, keep their native presentation.
 
 ## Positioning
 
@@ -181,8 +218,8 @@ cargo build --release
 tmux run-shell "$PWD/tmux-cmdline.tmux"
 ```
 
-Run `cargo test` for the editor tests and `sh tests/confirm.sh` to test pane
-confirmation on isolated tmux servers. Rebuild after Rust changes and rerun
+Run `cargo test` for the editor tests. Run `sh tests/confirm.sh` and
+`sh tests/alerts.sh` for the isolated tmux tests. Rebuild after Rust changes and rerun
 `tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
 `scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
 

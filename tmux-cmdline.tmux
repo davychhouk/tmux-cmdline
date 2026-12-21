@@ -131,3 +131,21 @@ tmux bind-key : \
     run-shell "$root/scripts/tmux-cmdline.sh '$command_file' '#{client_name}'" '\;' \
     run-shell -C "source-file '$command_file'" '\;' \
     run-shell "$root/scripts/tmux-cmdline.sh alert '$command_file' '#{client_name}'"
+
+# Keep other plugins' hooks and reuse our slot on reload.
+tmux set-option -gq @tmux-cmdline-notify "$root/scripts/notify.sh"
+enabled='#{&&:#{!=:#{@tmux-cmdline-alert},off},#{!=:#{@tmux-cmdline-background},off}}'
+for hook in after-display-message command-error; do
+    # Older tmux versions lack command-error.
+    existing=$(tmux show-hooks -g "$hook" 2>/dev/null) || continue
+    case "$existing" in *@tmux-cmdline-notify*) continue ;; esac
+    filter=$enabled
+    client='#{client_name}'
+    if [ "$hook" = after-display-message ]; then
+        # Skip format queries and our empty status-line clears without forking.
+        visible='#{&&:#{!=:#{hook_flag_p},1},#{||:#{!=:#{hook_argument_0},},#{!=:#{hook_flag_F},}}}'
+        filter="#{&&:$enabled,$visible}"
+        client='#{?hook_flag_c,#{hook_flag_c},#{client_name}}'
+    fi
+    tmux set-hook -ga "$hook" "if-shell -F '$filter' { run-shell '#{q:@tmux-cmdline-notify} $hook #{q:$client}' }"
+done

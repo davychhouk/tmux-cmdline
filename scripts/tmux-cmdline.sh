@@ -16,23 +16,39 @@ bg=$(opt bg '#{@thm_base}' terminal)
 fg=$(opt fg '#{@thm_fg}' terminal)
 border=$(opt border '' rounded)
 
-if [ "$1" = alert ]; then
+if [ "$1" = background ]; then
+  client=$3
+  [ "$(opt background '' on)" != off ] || exit 0
+  level=info
+  for severity in error warning success; do
+    if grep -q "^$severity " "$2"; then
+      level=$severity
+      break
+    fi
+  done
+  messages=$(cut -d ' ' -f 2- "$2" | uniq)
+elif [ "$1" = alert ]; then
   command_file=$2
   client=$3
   # The success marker deletes the file, so it surviving means the command failed.
   level=info
   [ ! -e "$command_file" ] || level=error
   rm -f "$command_file"
-  [ "$(opt alert '' on)" != off ] || exit 0
+  trap 'rm -f "$command_file.active"' EXIT
 
   # The log is newest first: keep this client's messages since the popup opened.
   messages=$(tmux show-messages | awk -v start="$binary $command_file" -v tag=" $client message: " '
     index($0, start) { exit }
     i = index($0, tag) { m[n++] = substr($0, i + length(tag)) }
     END { while (n) print m[--n] }')
-  [ -n "$messages" ] || exit 0
+fi
+
+if [ "$1" = alert ] || [ "$1" = background ]; then
+  [ -n "$messages" ] && [ "$(opt alert '' on)" != off ] || exit 0
 
   case $level in
+  success) color=$(opt alert-success '#{@thm_green}' green) ;;
+  warning) color=$(opt alert-warning '#{@thm_yellow}' yellow) ;;
   error) color=$(opt alert-error '#{@thm_red}' red) ;;
   *) color=$(opt alert-info '#{@thm_blue}' cyan) ;;
   esac
@@ -58,7 +74,7 @@ if [ "$1" = alert ]; then
   [ "$timeout" -ge 1 ] || timeout=1
 
   # The alert replaces the status message; while one is shown tmux won't paint popup output.
-  tmux display-message -c "$client" -d 1 ''
+  [ "$1" = background ] || tmux display-message -c "$client" -d 1 ''
   # -y is the popup's bottom edge: h + 1 leaves one row above it.
   # Separate args run directly, not via default-shell (which may be fish).
   # shellcheck disable=SC2016 # expanded by the popup's sh
@@ -74,6 +90,9 @@ fi
 
 accent=$(opt accent '#{@thm_blue}' cyan)
 if [ "$1" = confirm ]; then
+  marker="$(tmux show-option -gqv @tmux-cmdline-dir)/$(tmux display-message -p -c "$2" '#{client_pid}').confirm"
+  : >"$marker"
+  trap 'rm -f "$marker"' EXIT
   question="Close pane $4?"
   size=$(tmux display-message -p -c "$2" '#{client_width}x#{client_height}')
   cols=${size%x*}
@@ -88,12 +107,13 @@ if [ "$1" = confirm ]; then
   height=$(($(printf '%s\n' "$body" | wc -l) + 7))
 
   if [ "$width" -gt "$cols" ] || [ "$height" -gt "$rows" ]; then
-    exec tmux confirm-before -b -t "$2" -p "$question (y/n)" "kill-pane -t $3"
+    tmux confirm-before -t "$2" -p "$question (y/n)" "kill-pane -t $3" || exit 0
+    exit 0
   fi
 
   # Keep the original pane ID even if another client changes focus.
   # shellcheck disable=SC2016 # expanded by the popup's sh
-  exec tmux display-popup -c "$2" -E -x C -y C -w "$width" -h "$height" \
+  tmux display-popup -c "$2" -E -x C -y C -w "$width" -h "$height" \
     -b "$border" -s "bg=$bg,fg=$fg" -S "fg=$accent,bg=$bg" \
     -T "#[align=centre]#[fg=$accent,bold]  Confirm  " \
     sh -c '
@@ -104,6 +124,7 @@ if [ "$1" = confirm ]; then
         y|Y) tmux kill-pane -t "$1" ;;
       esac
     ' sh "$3" "$body" "$(((width - 2 - 12) / 2))"
+  exit 0
 fi
 
 command_file=$1
@@ -150,6 +171,7 @@ tmux display-popup -E -w "$width" -h 3 -x C -y "$y" \
   "$binary" "$command_file"
 
 [ -s "$command_file" ] || exit 0
+: >"$command_file.active"
 # Parse errors would open a view-mode pane; report them as a message instead.
 if ! error=$(tmux source-file -n "$command_file" 2>&1); then
   tmux display-message -c "$client" "${error#"$command_file":[0-9]*: }"
