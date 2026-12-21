@@ -153,14 +153,22 @@ enabled='#{&&:#{!=:#{@tmux-cmdline-alert},off},#{!=:#{@tmux-cmdline-background},
 for hook in after-display-message command-error; do
     # Older tmux versions lack command-error.
     existing=$(tmux show-hooks -g "$hook" 2>/dev/null) || continue
-    case "$existing" in *@tmux-cmdline-notify*) continue ;; esac
+    slot=$(printf '%s\n' "$existing" | awk -v hook="$hook" 'index($0, "@tmux-cmdline-notify} " hook) || index($0, "@tmux-cmdline-notify} #{hook}") {print $1; exit}')
     filter=$enabled
-    client='#{client_name}'
+    client='x#{q:client_name}'
+    args=''
     if [ "$hook" = after-display-message ]; then
         # Skip format queries and our empty status-line clears without forking.
         visible='#{&&:#{!=:#{hook_flag_p},1},#{||:#{!=:#{hook_argument_0},},#{!=:#{hook_flag_F},}}}'
         filter="#{&&:$enabled,$visible}"
-        client='#{?hook_flag_c,#{hook_flag_c},#{client_name}}'
+        client='x#{q:client_name} x#{q:hook_flag_c}'
+        # Quote the hook arguments individually. Prefixes preserve empty values.
+        args=' x#{q:hook_argument_0} x#{q:hook_flag_F} x#{hook_flag_l}'
     fi
-    tmux set-hook -ga "$hook" "if-shell -F '$filter' { run-shell '#{q:@tmux-cmdline-notify} $hook #{q:$client}' }"
+    handler="if-shell -F '$filter' { run-shell '#{q:@tmux-cmdline-notify} $hook $client$args' }"
+    if [ -n "$slot" ]; then
+        tmux set-hook -g "$slot" "$handler"
+    else
+        tmux set-hook -ga "$hook" "$handler"
+    fi
 done

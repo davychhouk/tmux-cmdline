@@ -18,15 +18,12 @@ border=$(opt border '' rounded)
 
 if [ "$1" = background ]; then
   client=$3
-  [ "$(opt background '' on)" != off ] || exit 0
-  level=info
-  for severity in error warning success; do
-    if grep -q "^$severity " "$2"; then
-      level=$severity
-      break
-    fi
-  done
-  messages=$(cut -d ' ' -f 2- "$2" | uniq)
+  if [ "$(opt background '' on)" = off ] || [ "$(opt alert '' on)" = off ]; then
+    : >"$2"
+    exit 0
+  fi
+  read -r level _ <"$2"
+  messages=$(awk -v level="$level" '$1 == level {sub(/^[^ ]+ /, ""); print}' "$2")
 elif [ "$1" = alert ]; then
   command_file=$2
   client=$3
@@ -65,7 +62,14 @@ show_alert() {
   min=$(size "$(opt alert-min-width '' 40)" "$cols" 1)
   [ "$min" -le "$max" ] || min=$max
   max_h=$(size "$(opt alert-max-height '' 10)" "$rows" 3)
-  body=$(printf '%s\n' "$messages" | fold -s -w "$((max - 4))" | sed 's/^/ /' | head -n "$((max_h - 2))")
+  body=$(printf '%s\n' "$messages" | fold -s -w "$((max - 4))" |
+    awk -v limit="$((max_h - 2))" '
+      NR < limit {print " " $0}
+      NR == limit {last = $0}
+      END {
+        if (NR == limit) print " " last
+        if (NR > limit) print " +" (NR - limit + 1) " more lines"
+      }')
   w=$(printf '%s\n' "$body" | awk -v n="$min" '{ if (length + 3 > n) n = length + 3 } END { print n }')
   h=$(($(printf '%s\n' "$body" | wc -l) + 2))
   # ponytail: stty time is in deciseconds and caps at 25.5s.
@@ -78,12 +82,13 @@ show_alert() {
   # shellcheck disable=SC2016 # expanded by the popup's sh
   tmux display-popup -c "$client" -E -w "$w" -h "$h" -x R -y "$((h + 1))" \
     -e "TCU_BODY=$body" -e "TCU_TIMEOUT=$timeout" -e "TCU_PROGRESS=${3-}" \
-    -b "$border" \
+    -e "TCU_ACK=${4-}" -b "$border" \
     -s "bg=$bg,fg=$fg" \
     -S "fg=$color,bg=$bg" \
     -T "#[align=centre]#[fg=$color,bold] $level " \
     sh -c '
       printf "\033[?25l%s" "$TCU_BODY"
+      if [ -n "$TCU_ACK" ]; then : >"$TCU_ACK"; fi
       if [ -n "$TCU_PROGRESS" ]; then
         stty -echo
         while [ -e "$TCU_PROGRESS" ]; do sleep 0.1; done
@@ -91,6 +96,25 @@ show_alert() {
         stty -icanon -echo min 0 time "$TCU_TIMEOUT"
         dd bs=1 count=1 >/dev/null 2>&1
       fi'
+}
+
+# Resurrect can exit zero after a write error and can reuse an identical snapshot.
+save_session() {
+  TMUX_CMDLINE_SAVING=1 "$save" quiet 2>"$marker" || return 1
+  [ ! -s "$marker" ] || return 1
+  dir=$(tmux show-option -gqv @resurrect-dir)
+  if [ -z "$dir" ]; then
+    dir=$HOME/.tmux/resurrect
+    [ -d "$dir" ] || dir=${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect
+  else
+    dir=$(printf '%s\n' "$dir" | awk -v host="$(hostname)" '
+      {gsub(/~|\$HOME/, ENVIRON["HOME"]); gsub(/\$HOSTNAME/, host); print}')
+  fi
+  [ -s "$dir/last" ] && awk -F '\t' '
+    $1 == "pane" {pane=1}
+    $1 == "window" {window=1}
+    $1 == "state" {state=1}
+    END {exit !(pane && window && state)}' "$dir/last"
 }
 
 if [ "$1" = save ]; then
@@ -102,11 +126,12 @@ if [ "$1" = save ]; then
 
   # Keep the save outside the popup so dismissing it cannot interrupt the write.
   marker="$2.saving"
+  umask 077
   : >"$marker"
   trap 'rm -f "$marker"' EXIT
   show_alert info 'Saving...' "$marker" &
   popup=$!
-  if TMUX_CMDLINE_SAVING=1 "$save" quiet; then
+  if save_session; then
     level=success
     messages='Tmux environment saved!'
   else
@@ -123,8 +148,19 @@ if [ "$1" = alert ] || [ "$1" = background ]; then
   [ -n "$messages" ] && [ "$(opt alert '' on)" != off ] || exit 0
 
   # Clear the foreground status message so tmux paints the popup.
-  [ "$1" = background ] || tmux display-message -c "$client" -d 1 ''
-  show_alert "$level" "$messages"
+  if [ "$1" = background ]; then
+    # tmux may return success without starting a popup if another overlay is open.
+    rm -f "$2.shown"
+    show_alert "$level" "$messages" "" "$2.shown" || true
+    if [ -e "$2.shown" ]; then
+      awk -v level="$level" '$1 != level' "$2" >"$2.rest"
+      mv "$2.rest" "$2"
+      rm -f "$2.shown"
+    fi
+  else
+    tmux display-message -c "$client" -d 1 ''
+    show_alert "$level" "$messages"
+  fi
   exit 0
 fi
 

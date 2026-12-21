@@ -9,13 +9,24 @@ if [ "${1-}" != quiet ]; then
   exit 0
 fi
 sleep 1
-test ! -e "$0.fail"
+[ ! -e "$0.fail" ] || exit 1
+[ ! -e "$0.skip" ] || exit 0
+dir=$(tmux show-option -gqv @resurrect-dir)
+printf 'pane\t0\nwindow\t0\nstate\t0\n' >"$dir/last"
 SAVE
 chmod +x "$tmp/save.sh"
+inner set-option -g @resurrect-dir "$tmp"
 inner set-option -g @resurrect-save-script-path "$tmp/save.sh"
 inner bind-key C-s run-shell "$tmp/save.sh"
 inner run-shell "$tmp/updated/tmux-cmdline.tmux"
 inner set-option -g @tmux-cmdline-alert-timeout 1000
+
+# Resurrect can exit zero when the save directory is unusable.
+touch "$tmp/save.sh.skip"
+outer send-keys C-b C-s
+wait_for 'Tmux environment save failed!'
+wait_for ' error ' hidden
+rm "$tmp/save.sh.skip"
 
 outer send-keys C-b C-s
 wait_for 'Saving...'

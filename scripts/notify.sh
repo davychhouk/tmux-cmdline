@@ -1,64 +1,93 @@
 #!/bin/sh
 set -eu
+umask 077
 
-# The hook sends only the event and client. Never interpolate message text into shell code.
 event=$1
 case $event in
   drain) pid=$2 ;;
-  after-display-message | command-error) client=${2:-$(tmux display-message -p '#{client_name}')} ;;
-  info | success | warning | error) client=${3:-$(tmux display-message -p '#{client_name}')} ;;
+  after-display-message)
+    client=${3#x}
+    [ -n "$client" ] || client=${2#x}
+    ;;
+  command-error) client=${2#x} ;;
+  info | success | warning | error) client=${3-} ;;
   *) exit 1 ;;
 esac
 if [ "$event" != drain ]; then
-  [ -n "$client" ] || exit 0
+  [ -n "$client" ] || client=$(tmux display-message -p '#{client_name}')
   pid=$(tmux list-clients -F '#{client_name} #{client_pid}' | awk -v c="$client" '$1 == c {print $2}')
 fi
 case $pid in '' | *[!0-9]*) exit 0 ;; esac
 dir=$(tmux show-option -gqv @tmux-cmdline-dir)
 [ -d "$dir" ] || exit 0
 base="$dir/$pid"
+lock="tmux-cmdline-$pid"
+
+# tmux ignores command-prompt before checking its type when a prompt is active.
+# Run the check as a hook so the invalid type never triggers user command-error hooks.
+prompt_busy() {
+  probe="@tmux-cmdline-probe-$pid"
+  tmux set-hook -g "$probe" "command-prompt -b -t '$client' -T tmux-cmdline-probe"
+  result=$(tmux set-hook -R "$probe" 2>&1 || true)
+  tmux set-hook -gu "$probe"
+  [ "$result" != "unknown type: tmux-cmdline-probe" ]
+}
+
+if [ "$event" = drain ]; then
+  while mkdir "$base.worker" 2>/dev/null; do
+    trap 'rmdir "$base.worker"' EXIT
+    idle=$(tmux show-option -gqv @tmux-cmdline-alert-idle)
+    case "$idle" in '' | *[!0-9]*) idle=2 ;; esac
+    while [ -s "$base.pending" ] || [ -s "$base.batch" ]; do
+      sleep 1
+      state=$(tmux list-clients -F '#{client_pid} #{client_name} #{client_activity} #{client_prefix} #{pane_in_mode}' |
+        awk -v p="$pid" '$1 == p {print $2, $3, $4, $5}')
+      if [ -z "$state" ]; then
+        rm -f "$base.pending" "$base.batch"
+        exit 0
+      fi
+      client=${state%% *}
+      state=${state#* }
+      [ "${state#* }" = "0 0" ] || continue
+      [ "$(($(date +%s) - ${state%% *}))" -gt "$idle" ] || continue
+      [ ! -e "$base" ] && [ ! -e "$base.active" ] && [ ! -e "$base.confirm" ] && [ ! -e "$base.saving" ] || continue
+      if prompt_busy; then continue; fi
+      if [ ! -s "$base.batch" ]; then
+        tmux wait-for -L "$lock"
+        mv "$base.pending" "$base.batch" || true
+        tmux wait-for -U "$lock"
+      fi
+      "$(dirname "$0")/tmux-cmdline.sh" background "$base.batch" "$client"
+    done
+    rm -f "$base.batch"
+    rmdir "$base.worker"
+    trap - EXIT
+    [ -s "$base.pending" ] || break
+  done
+  exit 0
+fi
 
 case $event in
-  drain)
-    while mkdir "$base.worker" 2>/dev/null; do
-      trap 'rm -f "$base.batch"; rmdir "$base.worker"' EXIT
-      idle=$(tmux show-option -gqv @tmux-cmdline-alert-idle)
-      case "$idle" in '' | *[!0-9]*) idle=2 ;; esac
-      while [ -s "$base.pending" ]; do
-        sleep 1
-        state=$(tmux list-clients -F '#{client_pid} #{client_name} #{client_activity} #{client_prefix} #{pane_in_mode}' |
-          awk -v p="$pid" '$1 == p {print $2, $3, $4, $5}')
-        if [ -z "$state" ]; then
-          rm -f "$base.pending"
-          exit 0
-        fi
-        client=${state%% *}
-        state=${state#* }
-        [ "${state#* }" = "0 0" ] || continue
-        [ "$(($(date +%s) - ${state%% *}))" -gt "$idle" ] || continue
-        [ ! -e "$base" ] && [ ! -e "$base.active" ] && [ ! -e "$base.confirm" ] && [ ! -e "$base.saving" ] || continue
-        mv "$base.pending" "$base.batch"
-        "$(dirname "$0")/tmux-cmdline.sh" background "$base.batch" "$client"
-        rm -f "$base.batch"
-      done
-      rmdir "$base.worker"
-      trap - EXIT
-      [ -s "$base.pending" ] || break
-    done
-    exit 0
-    ;;
   after-display-message | command-error)
-    # The foreground alert reads this client's log until command execution ends.
+    # The foreground alert owns its client's messages during command execution.
     [ ! -e "$base" ] && [ ! -e "$base.active" ] || exit 0
-    message=$(tmux show-messages | awk -v client="$client" '
-    $2 ~ /^client-[0-9]+$/ && $3 == "message:" {exit}
-    $2 == client && $3 == "message:" {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
-    case "$message" in
-      '' | ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
-      'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
-      *) level=info ;;
-    esac
-    [ "$event" != command-error ] || level=error
+    if [ "$event" = after-display-message ]; then
+      message=${4#x}
+      [ -n "$message" ] || message=${5#x}
+      if [ "$6" != x1 ]; then
+        message=$(tmux display-message -p -c "$client" -F "$message")
+      fi
+      case "$message" in
+        '' | ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
+        'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
+        *) level=info ;;
+      esac
+    else
+      level=error
+      message=$(tmux show-messages | awk -v client="$client" '
+        $2 ~ /^client-[0-9]+$/ && $3 == "message:" {exit}
+        $2 == client && $3 == "message:" {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
+    fi
     tmux display-message -c "$client" -d 1 ''
     ;;
   *)
@@ -69,10 +98,19 @@ case $event in
     ;;
 esac
 
-umask 077
-# Keep each queued message on one line and strip terminal control characters.
-message=$(printf '%s' "$message" | LC_ALL=C tr -d '[:cntrl:]')
-printf '%s %s\n' "$level" "$message" >>"$base.pending"
-
-# Detach through tmux so the sender never waits for the popup to close.
+# Serialize short queue updates only. Never hold the lock while waiting for input.
+message=$(printf '%s' "$message" | LC_ALL=C tr -d '[:cntrl:]' | cut -c 1-2048)
+[ -n "$message" ] || exit 0
+tmux wait-for -L "$lock"
+trap 'tmux wait-for -U "$lock"' EXIT
+if [ "$(tail -n 1 "$base.pending" 2>/dev/null || true)" != "$level $message" ]; then
+  if [ -f "$base.pending" ] && [ "$(wc -l <"$base.pending")" -ge 32 ]; then
+    printf '%s\n' 'warning Older notifications omitted' >"$base.next"
+    tail -n 30 "$base.pending" >>"$base.next"
+    mv "$base.next" "$base.pending"
+  fi
+  printf '%s %s\n' "$level" "$message" >>"$base.pending"
+fi
+tmux wait-for -U "$lock"
+trap - EXIT
 tmux run-shell -b "#{q:@tmux-cmdline-notify} drain $pid"

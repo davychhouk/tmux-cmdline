@@ -137,15 +137,22 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 ## Alerts
 
 Commands run with `prefix + :` show messages and errors immediately. Other
-`display-message` notifications, including tmux-resurrect restore messages, use the same top-right popup after two seconds of inactivity.
+`display-message` notifications, including tmux-resurrect restore messages,
+use the same top-right popup after two seconds of inactivity.
 On tmux 3.5 and newer, this also covers command errors shown to an attached
 client. Format queries (`display-message -p`) stay silent.
 
 Alerts follow the client tmux selected, including an explicit `-c` target.
-The plugin groups pending messages per client, collapses consecutive repeats
-and waits during prefix keys, copy mode and tmux-cmdline prompts. It checks
-for activity once per second while messages are queued. A native status
+The plugin waits during prefix sequences, copy mode, native status prompts
+and tmux-cmdline confirmations. If another popup occupies the client, the
+worker retries once a second until it can show the alert. A native status
 message may briefly appear before the plugin clears it.
+
+Each client has a pending queue of up to 32 entries and one batch in progress.
+Consecutive duplicates collapse. Different severities appear in separate
+popups. When the queue fills, a warning replaces older entries. Messages are
+limited to 2,048 characters each. A line count indicates when the popup
+cannot fit all the text.
 
 **A visible popup consumes the key that dismisses it.** If you resume typing
 as it opens, that keystroke can be lost. Set `@tmux-cmdline-background` to
@@ -162,7 +169,7 @@ set -g @tmux-cmdline-alert-success "#{@thm_green}" # save and restore completion
 set -g @tmux-cmdline-alert-warning "#{@thm_yellow}" # explicit warnings
 set -g @tmux-cmdline-alert-min-width  "40"         # cols or % of client width
 set -g @tmux-cmdline-alert-max-width  "80"         # cols or %; longer lines wrap
-set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are cut
+set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are summarized
 ```
 
 ### Plugin notifications
@@ -170,6 +177,9 @@ set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are 
 Load tmux-cmdline after tmux-resurrect to show **Saving...** and the save
 result directly in the top-right popup. This applies to Resurrect's own save
 bindings (normally `prefix + Ctrl-s`). Custom bindings stay unchanged.
+The manual save reports success only if the script exits cleanly without
+diagnostics and the latest snapshot contains pane, window and state records.
+Resurrect can reuse a previous snapshot if the layout is unchanged.
 Disabling background alerts restores Resurrect's native save messages.
 
 Continuum runs tmux-resurrect in quiet mode. To opt in to notifications for
@@ -187,8 +197,9 @@ alert. Pass a client name as the optional third argument.
 "$(tmux show-option -gqv @tmux-cmdline-notify)" warning "Disk space is low"
 ```
 
-The plugin reads rendered messages from `tmux show-messages`. It needs a
-nonzero `message-limit`. Messages that bypass these hooks, including ordinary
+The plugin captures each `display-message` directly. Command errors and
+foreground results still use `tmux show-messages` and need a nonzero
+`message-limit`. Messages that bypass these hooks, including ordinary
 pane output, keep their native presentation.
 
 ## Positioning
@@ -222,8 +233,9 @@ cargo build --release
 tmux run-shell "$PWD/tmux-cmdline.tmux"
 ```
 
-Run `cargo test` for the editor tests. Run `sh tests/confirm.sh`, `sh tests/alerts.sh`
-and `sh tests/save.sh` for the isolated tmux tests. Rebuild after Rust changes and rerun
+Run `cargo test` for the editor tests. For the isolated tmux tests, run
+`sh tests/confirm.sh`, `sh tests/alerts.sh`, `sh tests/queue.sh` and
+`sh tests/save.sh`. Rebuild after Rust changes and rerun
 `tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
 `scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
 
