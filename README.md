@@ -111,7 +111,8 @@ set -g @tmux-cmdline-history-file "$HOME/.tmux-cmdline-history"
 ```
 
 **Pane confirmation.** If you use tmux's default `prefix + x` binding, a
-centered popup asks before closing the pane. Only `y` or `Y` closes it.
+centered popup asks before closing the pane. If the popup won't fit, tmux
+asks in the status line instead. Only `y` or `Y` closes the pane.
 `Enter` and all other keys cancel. Custom bindings and unbound keys stay unchanged.
 
 ## Theming
@@ -180,7 +181,8 @@ cargo build --release
 tmux run-shell "$PWD/tmux-cmdline.tmux"
 ```
 
-Run `cargo test` for the editor tests. Rebuild after Rust changes and rerun
+Run `cargo test` for the editor tests and `sh tests/confirm.sh` to test pane
+confirmation on isolated tmux servers. Rebuild after Rust changes and rerun
 `tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
 `scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
 

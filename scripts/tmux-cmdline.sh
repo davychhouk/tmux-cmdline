@@ -75,7 +75,9 @@ fi
 accent=$(opt accent '#{@thm_blue}' cyan)
 if [ "$1" = confirm ]; then
   question="Close pane $4?"
-  cols=$(tmux display-message -p -c "$2" '#{client_width}')
+  size=$(tmux display-message -p -c "$2" '#{client_width}x#{client_height}')
+  cols=${size%x*}
+  rows=${size#*x}
   width=$((${#question} + 8))
   [ "$width" -ge 27 ] || width=27
   [ "$width" -le 60 ] || width=60
@@ -84,6 +86,10 @@ if [ "$1" = confirm ]; then
   body=$(printf '%s\n' "$question" | fold -s -w "$((width - 8))" |
     awk -v w="$((width - 2))" '{ sub(/ +$/, ""); printf "%*s%s\n", int((w-length)/2), "", $0 }')
   height=$(($(printf '%s\n' "$body" | wc -l) + 7))
+
+  if [ "$width" -gt "$cols" ] || [ "$height" -gt "$rows" ]; then
+    exec tmux confirm-before -b -t "$2" -p "$question (y/n)" "kill-pane -t $3"
+  fi
 
   # Keep the original pane ID even if another client changes focus.
   # shellcheck disable=SC2016 # expanded by the popup's sh
