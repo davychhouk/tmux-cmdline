@@ -1,7 +1,6 @@
 #!/bin/sh
 . ./tests/setup.sh
 
-inner set-option -g @tmux-cmdline-alert-idle 1
 inner set-option -g @tmux-cmdline-alert-timeout 1500
 pid=$(inner list-clients -F '#{client_pid}')
 check_queue() {
@@ -31,16 +30,14 @@ inner set-option -g @tmux-cmdline-background on
 inner display-message ' | Saving...'
 check_queue empty spinner
 
-# Typing keeps a burst queued. The two completion messages should collapse.
+# Alerts appear without waiting for idle. The two completion messages should collapse.
 inner display-message 'Tmux environment saved!'
 inner display-message 'Tmux environment saved!'
-check_queue pending capture
-for key in a b c d e f; do
-  outer send-keys "$key"
-  sleep 0.4
-done
-check_queue pending typing
+outer send-keys a
+start=$(date +%s)
 wait_for ' success '
+[ "$(($(date +%s) - start))" -le 1 ]
+sleep 0.3
 [ "$(outer capture-pane -p | grep -c 'Tmux environment saved!')" = 1 ]
 wait_for ' success ' hidden
 
@@ -59,7 +56,13 @@ wait_for ' success ' hidden
 
 if inner show-hooks -g command-error >/dev/null 2>&1; then
   inner bind-key z select-window -t missingwindow
+  status=$(outer capture-pane -p | tail -1)
   outer send-keys C-b z
+  # The native message must never reach the status line.
+  for _ in 1 2 3 4 5; do
+    [ "$(outer capture-pane -p | tail -1)" = "$status" ]
+    sleep 0.02
+  done
   wait_for ' error '
   wait_for missingwindow
   wait_for ' error ' hidden

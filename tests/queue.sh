@@ -1,7 +1,6 @@
 #!/bin/sh
 . ./tests/setup.sh
 
-inner set -g @tmux-cmdline-alert-idle 0
 inner set -g @tmux-cmdline-alert-timeout 1200
 pid=$(inner list-clients -F '#{client_pid}')
 

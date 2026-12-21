@@ -21,8 +21,8 @@ with `Tab`, and search your command history by typing a prefix and pressing `Up`
 - **Command history** — `Up`/`Down` (or `Ctrl-p`/`Ctrl-n`) cycle past
   commands, filtered by what you've typed, persisted across popups and tmux
   restarts.
-- **Alerts** — command results appear in the top-right corner. Background
-  notifications wait until you pause typing.
+- **Alerts** — command results and tmux messages appear in the top-right
+  corner instead of the status line.
 - **Pane confirmation** — the default `prefix + x` binding opens a centered
   `y/n` prompt before closing the active pane.
 - **Theming** — Catppuccin-aware colors, prompt, title, border, and width via
@@ -138,15 +138,16 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 
 Commands run with `prefix + :` show messages and errors immediately. Other
 `display-message` notifications, including tmux-resurrect restore messages,
-use the same top-right popup after two seconds of inactivity.
+use the same top-right popup as soon as they arrive.
 On tmux 3.5 and newer, this also covers command errors shown to an attached
 client. Format queries (`display-message -p`) stay silent.
 
 Alerts follow the client tmux selected, including an explicit `-c` target.
-The plugin waits during prefix sequences, copy mode, native status prompts
-and tmux-cmdline confirmations. If another popup occupies the client, the
-worker retries once a second until it can show the alert. A native status
-message may briefly appear before the plugin clears it.
+The plugin waits during prefix sequences, native status prompts and
+tmux-cmdline confirmations. If another popup occupies the client, the
+worker retries once a second until it can show the alert. While alerts are
+on, the plugin wraps `message-format` so messages never draw over the status
+line; prompts keep your original format.
 
 Each client has a pending queue of up to 32 entries and one batch in progress.
 Consecutive duplicates collapse. Different severities appear in separate
@@ -161,7 +162,6 @@ as it opens, that keystroke can be lost. Set `@tmux-cmdline-background` to
 ```tmux
 set -g @tmux-cmdline-alert         "on"            # off keeps tmux's status-line message only
 set -g @tmux-cmdline-background    "on"            # off disables background popups
-set -g @tmux-cmdline-alert-idle    "2"             # seconds of inactivity
 set -g @tmux-cmdline-alert-timeout "3000"          # ms, max 25500
 set -g @tmux-cmdline-alert-error   "#{@thm_red}"   # border/title color on error
 set -g @tmux-cmdline-alert-info    "#{@thm_blue}"  # ordinary messages

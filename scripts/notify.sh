@@ -36,28 +36,29 @@ prompt_busy() {
 if [ "$event" = drain ]; then
   while mkdir "$base.worker" 2>/dev/null; do
     trap 'rmdir "$base.worker"' EXIT
-    idle=$(tmux show-option -gqv @tmux-cmdline-alert-idle)
-    case "$idle" in '' | *[!0-9]*) idle=2 ;; esac
     while [ -s "$base.pending" ] || [ -s "$base.batch" ]; do
-      sleep 1
-      state=$(tmux list-clients -F '#{client_pid} #{client_name} #{client_activity} #{client_prefix} #{pane_in_mode}' |
-        awk -v p="$pid" '$1 == p {print $2, $3, $4, $5}')
+      state=$(tmux list-clients -F '#{client_pid} #{client_name} #{client_prefix}' |
+        awk -v p="$pid" '$1 == p {print $2, $3}')
       if [ -z "$state" ]; then
         rm -f "$base.pending" "$base.batch"
         exit 0
       fi
-      client=${state%% *}
-      state=${state#* }
-      [ "${state#* }" = "0 0" ] || continue
-      [ "$(($(date +%s) - ${state%% *}))" -gt "$idle" ] || continue
-      [ ! -e "$base" ] && [ ! -e "$base.active" ] && [ ! -e "$base.confirm" ] && [ ! -e "$base.saving" ] || continue
-      if prompt_busy; then continue; fi
+      client=${state% *}
+      # A popup opened mid prefix sequence would swallow the bound key.
+      if [ "${state##* }" != 0 ] || [ -e "$base" ] || [ -e "$base.active" ] || [ -e "$base.confirm" ] ||
+        [ -e "$base.saving" ] || prompt_busy; then
+        sleep 1
+        continue
+      fi
       if [ ! -s "$base.batch" ]; then
         tmux wait-for -L "$lock"
         mv "$base.pending" "$base.batch" || true
         tmux wait-for -U "$lock"
       fi
+      before=$(wc -l <"$base.batch")
       "$(dirname "$0")/tmux-cmdline.sh" background "$base.batch" "$client"
+      # Another overlay kept the popup from opening.
+      [ "$(wc -l <"$base.batch")" != "$before" ] || sleep 1
     done
     rm -f "$base.batch"
     rmdir "$base.worker"
@@ -103,7 +104,8 @@ message=$(printf '%s' "$message" | LC_ALL=C tr -d '[:cntrl:]' | cut -c 1-2048)
 [ -n "$message" ] || exit 0
 tmux wait-for -L "$lock"
 trap 'tmux wait-for -U "$lock"' EXIT
-if [ "$(tail -n 1 "$base.pending" 2>/dev/null || true)" != "$level $message" ]; then
+# The batch may hold the previous message once delivery starts immediately.
+if [ "$(cat "$base.batch" "$base.pending" 2>/dev/null | tail -n 1)" != "$level $message" ]; then
   if [ -f "$base.pending" ] && [ "$(wc -l <"$base.pending")" -ge 32 ]; then
     printf '%s\n' 'warning Older notifications omitted' >"$base.next"
     tail -n 30 "$base.pending" >>"$base.next"

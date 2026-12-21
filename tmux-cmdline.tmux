@@ -150,6 +150,17 @@ fi
 # Keep other plugins' hooks and reuse our slot on reload.
 tmux set-option -gq @tmux-cmdline-notify "$root/scripts/notify.sh"
 enabled='#{&&:#{!=:#{@tmux-cmdline-alert},off},#{!=:#{@tmux-cmdline-background},off}}'
+
+# Draw the status line over messages so they only appear as popups.
+# Prompts have no client here (3.8) or skip message-format (newer), so they stay visible.
+# ponytail: covers status line 0 only, use message-line's row if multi-line status needs it.
+if format=$(tmux show-option -gv message-format 2>/dev/null); then
+    case $format in
+    *@tmux-cmdline-message-format*) ;;
+    *) tmux set-option -g @tmux-cmdline-message-format "$format" ;;
+    esac
+    tmux set-option -g message-format "#{?#{&&:#{client_name},$enabled},#{E:status-format[0]},#{E:@tmux-cmdline-message-format}}"
+fi
 for hook in after-display-message command-error; do
     # Older tmux versions lack command-error.
     existing=$(tmux show-hooks -g "$hook" 2>/dev/null) || continue
