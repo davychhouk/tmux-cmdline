@@ -136,20 +136,32 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 
 ## Alerts
 
-Commands run with `prefix + :` show messages and errors immediately. Other
-`display-message` notifications, including tmux-resurrect restore messages,
-use the same top-right popup as soon as they arrive.
-On tmux 3.5 and newer, this also covers command errors shown to an attached
-client. Format queries (`display-message -p`) stay silent.
+Messages and errors appear in a top-right popup as soon as they arrive,
+instead of on the status line. Commands run with `prefix + :` report their
+own results. Everything else uses the same popup: `display-message` from
+scripts and plugins (including tmux-resurrect restore messages), errors from
+key bindings such as `No next window`, bell, activity and silence alerts, and
+errors from modes and background commands. Format queries
+(`display-message -p`) stay silent.
+
+Coverage depends on the tmux version:
+
+| tmux      | Captured                                    |
+| --------- | ------------------------------------------- |
+| 3.7+      | every message; none reaches the status line |
+| 3.5 – 3.6 | `display-message` and key-binding errors    |
+| 3.3 – 3.4 | `display-message` only                      |
+
+On tmux 3.7 and newer, the plugin wraps `message-format` so a message draws
+as your normal status line and is queued from there. Your original format is
+kept in `@tmux-cmdline-message-format` and used again for prompts and
+whenever alerts are off. Only the first status line is covered. Errors that
+bypass the `command-error` hook, such as mode errors, use the info color.
 
 Alerts follow the client tmux selected, including an explicit `-c` target.
 The plugin waits during prefix sequences, native status prompts and
 tmux-cmdline confirmations. If another popup occupies the client, the
-worker retries once a second until it can show the alert. While alerts are
-on, the plugin wraps `message-format` so messages never draw over the status
-line, and queues every message tmux shows there as a popup: bell, activity
-and silence alerts, errors from modes and background commands, and
-`list-keys -1`. Prompts keep your original format.
+worker retries once a second until it can show the alert.
 
 Each client has a pending queue of up to 32 entries and one batch in progress.
 Consecutive duplicates collapse. Different severities appear in separate
@@ -157,9 +169,9 @@ popups. When the queue fills, a warning replaces older entries. Messages are
 limited to 2,048 characters each. A line count indicates when the popup
 cannot fit all the text.
 
-**A visible popup consumes the key that dismisses it.** If you resume typing
-as it opens, that keystroke can be lost. Set `@tmux-cmdline-background` to
-`off` to keep only the immediate command-line popups.
+**A visible popup takes focus and consumes the key that dismisses it.** A
+keystroke typed as it opens can be lost. Set `@tmux-cmdline-background` to
+`off` to keep only the command-line popups and tmux's native messages.
 
 ```tmux
 set -g @tmux-cmdline-alert         "on"            # off keeps tmux's status-line message only
@@ -199,10 +211,9 @@ alert. Pass a client name as the optional third argument.
 "$(tmux show-option -gqv @tmux-cmdline-notify)" warning "Disk space is low"
 ```
 
-The plugin captures each `display-message` directly. Command errors and
-foreground results still use `tmux show-messages` and need a nonzero
-`message-limit`. Messages that bypass these hooks, including ordinary
-pane output, keep their native presentation.
+Command errors and foreground results are read from `tmux show-messages`
+and need a nonzero `message-limit`. Command output shown in a pane, such as
+`run-shell` output, keeps its native presentation.
 
 ## Positioning
 
