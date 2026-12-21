@@ -46,11 +46,11 @@ inner display-message ' | Saving...'
 check_queue empty spinner
 
 # Alerts appear without waiting for idle. The two completion messages should collapse.
+outer send-keys a
+start=$(date +%s)
 inner display-message 'Tmux environment saved!'
 inner display-message 'Tmux environment saved!'
 off_status 'Tmux environment saved!'
-outer send-keys a
-start=$(date +%s)
 wait_for ' success '
 [ "$(($(date +%s) - start))" -le 1 ]
 sleep 0.3
