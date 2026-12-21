@@ -17,6 +17,8 @@ check_queue() {
 inner display-message -p "silent query" >/dev/null
 [ "$(inner show-option -gv @test-hook)" = ran ]
 [ "$(inner show-hooks -g after-display-message | grep -c @tmux-cmdline-notify)" = 1 ]
+capture=0
+inner show-option -gv message-format >/dev/null 2>&1 || capture=1
 check_queue empty query
 
 inner set-option -g @tmux-cmdline-alert off
@@ -56,16 +58,25 @@ wait_for ' success ' hidden
 
 if inner show-hooks -g command-error >/dev/null 2>&1; then
   inner bind-key z select-window -t missingwindow
-  status=$(outer capture-pane -p | tail -1)
   outer send-keys C-b z
-  # The native message must never reach the status line.
-  for _ in 1 2 3 4 5; do
-    [ "$(outer capture-pane -p | tail -1)" = "$status" ]
-    sleep 0.02
-  done
   wait_for ' error '
   wait_for missingwindow
   wait_for ' error ' hidden
+fi
+
+if [ "$capture" = 0 ]; then
+  # Neither hook fires for these, and no message may reach the status line.
+  status=$(outer capture-pane -p | tail -1)
+  for binding in 'list-keys -1 -T prefix z' "if-shell -b true nosuchcommand"; do
+    eval "inner bind-key z $binding"
+    outer send-keys C-b z
+    for _ in 1 2 3 4 5; do
+      [ "$(outer capture-pane -p | tail -1)" = "$status" ]
+      sleep 0.02
+    done
+    wait_for ' info '
+    wait_for ' info ' hidden
+  done
 fi
 
 outer send-keys C-b :

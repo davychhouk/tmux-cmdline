@@ -147,7 +147,9 @@ The plugin waits during prefix sequences, native status prompts and
 tmux-cmdline confirmations. If another popup occupies the client, the
 worker retries once a second until it can show the alert. While alerts are
 on, the plugin wraps `message-format` so messages never draw over the status
-line; prompts keep your original format.
+line, and queues every message tmux shows there as a popup: bell, activity
+and silence alerts, errors from modes and background commands, and
+`list-keys -1`. Prompts keep your original format.
 
 Each client has a pending queue of up to 32 entries and one batch in progress.
 Consecutive duplicates collapse. Different severities appear in separate

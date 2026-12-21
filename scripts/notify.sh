@@ -5,6 +5,14 @@ umask 077
 event=$1
 case $event in
   drain) pid=$2 ;;
+  status)
+    # tmux kills a format job when the next message replaces it, so detach first.
+    if [ -z "${TMUX_CMDLINE_DETACHED-}" ]; then
+      TMUX_CMDLINE_DETACHED=1 "$0" "$@" </dev/null >/dev/null 2>&1 &
+      exit 0
+    fi
+    client=${2#x}
+    ;;
   after-display-message)
     client=${3#x}
     [ -n "$client" ] || client=${2#x}
@@ -69,6 +77,20 @@ if [ "$event" = drain ]; then
 fi
 
 case $event in
+  status)
+    message=${3#x}
+    tmux display-message -c "$client" -d 1 ''
+    [ ! -e "$base" ] && [ ! -e "$base.active" ] || exit 0
+    # Give a command-error hook for this message time to mark it.
+    sleep 0.2
+    level=info
+    if [ "$(cat "$base.error" 2>/dev/null)" = "$message" ]; then level=error; fi
+    rm -f "$base.error"
+    case "$message" in
+      ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
+      'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
+    esac
+    ;;
   after-display-message | command-error)
     # The foreground alert owns its client's messages during command execution.
     [ ! -e "$base" ] && [ ! -e "$base.active" ] || exit 0
@@ -88,6 +110,10 @@ case $event in
       message=$(tmux show-messages | awk -v client="$client" '
         $2 ~ /^client-[0-9]+$/ && $3 == "message:" {exit}
         $2 == client && $3 == "message:" {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
+      if [ "${3-}" = mark ]; then
+        printf '%s' "$message" >"$base.error"
+        exit 0
+      fi
     fi
     tmux display-message -c "$client" -d 1 ''
     ;;

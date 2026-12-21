@@ -151,15 +151,19 @@ fi
 tmux set-option -gq @tmux-cmdline-notify "$root/scripts/notify.sh"
 enabled='#{&&:#{!=:#{@tmux-cmdline-alert},off},#{!=:#{@tmux-cmdline-background},off}}'
 
-# Draw the status line over messages so they only appear as popups.
+# Every status message passes through message-format, whatever set it. Queue it from
+# there and draw the status line over it, so messages only appear as popups.
 # Prompts have no client here (3.8) or skip message-format (newer), so they stay visible.
 # ponytail: covers status line 0 only, use message-line's row if multi-line status needs it.
+capture=''
 if format=$(tmux show-option -gv message-format 2>/dev/null); then
+    capture=1
     case $format in
     *@tmux-cmdline-message-format*) ;;
     *) tmux set-option -g @tmux-cmdline-message-format "$format" ;;
     esac
-    tmux set-option -g message-format "#{?#{&&:#{client_name},$enabled},#{E:status-format[0]},#{E:@tmux-cmdline-message-format}}"
+    queue='#{?#{message},#(#{q:@tmux-cmdline-notify} status x#{q:client_name} x#{q:message}),}'
+    tmux set-option -g message-format "#{?#{&&:#{client_name},$enabled},$queue#{E:status-format[0]},#{E:@tmux-cmdline-message-format}}"
 fi
 for hook in after-display-message command-error; do
     # Older tmux versions lack command-error.
@@ -168,6 +172,9 @@ for hook in after-display-message command-error; do
     filter=$enabled
     client='x#{q:client_name}'
     args=''
+    clear=''
+    # message-format queues the error itself; the hook only supplies its severity.
+    [ -z "$capture" ] || args=' mark'
     if [ "$hook" = after-display-message ]; then
         # Skip format queries and our empty status-line clears without forking.
         visible='#{&&:#{!=:#{hook_flag_p},1},#{||:#{!=:#{hook_argument_0},},#{!=:#{hook_flag_F},}}}'
@@ -175,8 +182,10 @@ for hook in after-display-message command-error; do
         client='x#{q:client_name} x#{q:hook_flag_c}'
         # Quote the hook arguments individually. Prefixes preserve empty values.
         args=' x#{q:hook_argument_0} x#{q:hook_flag_F} x#{hook_flag_l}'
+        # Clear before the next redraw: message-format only sees the last message of a burst.
+        clear="display-message -c '#{?hook_flag_c,#{hook_flag_c},#{client_name}}' -d 1 '' ; "
     fi
-    handler="if-shell -F '$filter' { run-shell '#{q:@tmux-cmdline-notify} $hook $client$args' }"
+    handler="if-shell -F '$filter' { $clear""run-shell '#{q:@tmux-cmdline-notify} $hook $client$args' }"
     if [ -n "$slot" ]; then
         tmux set-hook -g "$slot" "$handler"
     else
