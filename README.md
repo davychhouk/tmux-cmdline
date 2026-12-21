@@ -185,8 +185,8 @@ or the named anchors instead.
 ## Support
 
 If tmux-cmdline is useful to you, consider giving it a ⭐ on
-[GitHub](https://github.com/davychhouk/tmux-cmdline) — it helps others find it.
+[GitHub](https://github.com/davychhouk/tmux-cmdline).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)
