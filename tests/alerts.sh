@@ -8,6 +8,9 @@ check_queue() {
   if [ "$1" = pending ] && [ -s "$tmp/$pid.pending" ]; then return 0; fi
   if [ "$1" = empty ] && [ ! -e "$tmp/$pid.pending" ]; then return 0; fi
   echo "Unexpected notification queue state during $2" >&2
+  tmux -V >&2
+  inner list-clients -F '#{client_name} #{client_pid} #{client_activity} #{client_prefix} #{pane_in_mode}' >&2
+  inner show-messages | head -25 >&2
   ls -la "$tmp" >&2
   outer capture-pane -p >&2
   exit 1

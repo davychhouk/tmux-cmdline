@@ -4,7 +4,7 @@ set -eu
 # The hook sends only the event and client. Never interpolate message text into shell code.
 event=$1
 case $event in
-  after-display-message | command-error) client=${2-} ;;
+  after-display-message | command-error) client=${2:-$(tmux display-message -p '#{client_name}')} ;;
   info | success | warning | error) client=${3:-$(tmux display-message -p '#{client_name}')} ;;
   *) exit 1 ;;
 esac
