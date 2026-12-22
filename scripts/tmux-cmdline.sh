@@ -38,6 +38,8 @@ elif [ "$1" = alert ]; then
     index($0, start) { exit }
     i = index($0, tag) { m[n++] = substr($0, i + length(tag)) }
     END { while (n) print m[--n] }')
+  # Execution is over: from now on only the messages shown here belong to the alert.
+  printf '%s\n' "$messages" >"$command_file.active"
 fi
 
 show_alert() {

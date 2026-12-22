@@ -31,6 +31,11 @@ dir=$(tmux show-option -gqv @tmux-cmdline-dir)
 base="$dir/$pid"
 lock="tmux-cmdline-$pid"
 
+# The foreground alert owns every message while its command runs, then only its own.
+owned() {
+  [ -e "$base.active" ] && { [ ! -s "$base.active" ] || grep -Fxq -- "$message" "$base.active"; }
+}
+
 # tmux ignores command-prompt before checking its type when a prompt is active.
 # Run the check as a hook so the invalid type never triggers user command-error hooks.
 prompt_busy() {
@@ -80,7 +85,7 @@ case $event in
   status)
     message=${3#x}
     tmux display-message -c "$client" -d 1 ''
-    [ ! -e "$base" ] && [ ! -e "$base.active" ] || exit 0
+    ! owned || exit 0
     # Give a command-error hook for this message time to mark it.
     sleep 0.2
     level=info
@@ -92,24 +97,26 @@ case $event in
     esac
     ;;
   after-display-message | command-error)
-    # The foreground alert owns its client's messages during command execution.
-    [ ! -e "$base" ] && [ ! -e "$base.active" ] || exit 0
     if [ "$event" = after-display-message ]; then
       message=${4#x}
       [ -n "$message" ] || message=${5#x}
       if [ "$6" != x1 ]; then
-        message=$(tmux display-message -p -c "$client" -F "$message")
+        # Expand against the original target, which the hook does not apply.
+        target=${7#x}
+        message=$(tmux display-message -p -c "$client" ${target:+-t "$target"} -F "$message")
       fi
       case "$message" in
         '' | ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
         'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
         *) level=info ;;
       esac
+      ! owned || exit 0
     else
       level=error
       message=$(tmux show-messages | awk -v client="$client" '
         $2 ~ /^client-[0-9]+$/ && $3 == "message:" {exit}
         $2 == client && $3 == "message:" {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
+      ! owned || exit 0
       if [ "${3-}" = mark ]; then
         printf '%s' "$message" >"$base.error"
         exit 0

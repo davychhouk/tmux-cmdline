@@ -112,6 +112,25 @@ wait_for foreground
 wait_for ' info ' hidden
 check_queue empty foreground
 
+echo "Checking background delivery after the result popup"
+outer send-keys C-b :
+wait_for foreground
+inner display-message 'unrelated message'
+wait_for foreground hidden
+wait_for 'unrelated message'
+wait_for 'unrelated message' hidden
+
+inner new-window -d 'sleep 120'
+inner display-message -t :1 'target #{window_index}'
+# The untargeted expansion would show a separate, earlier popup.
+for _ in $(seq 100); do
+  case $(outer capture-pane -p) in *'target 1'*) break ;; *'target 0'*) echo "target lost" >&2; exit 1 ;; esac
+  sleep 0.05
+done
+wait_for 'target 1'
+wait_for 'target 1' hidden
+inner kill-window -t :1
+
 inner run-shell '#{q:@tmux-cmdline-notify} warning "watch out"'
 wait_for ' warning '
 wait_for 'watch out'

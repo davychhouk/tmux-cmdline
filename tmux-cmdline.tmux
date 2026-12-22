@@ -181,7 +181,7 @@ for hook in after-display-message command-error; do
         filter="#{&&:$enabled,$visible}"
         client='x#{q:client_name} x#{q:hook_flag_c}'
         # Quote the hook arguments individually. Prefixes preserve empty values.
-        args=' x#{q:hook_argument_0} x#{q:hook_flag_F} x#{hook_flag_l}'
+        args=' x#{q:hook_argument_0} x#{q:hook_flag_F} x#{hook_flag_l} x#{q:hook_flag_t}'
         # Clear before the next redraw: message-format only sees the last message of a burst.
         clear="display-message -c '#{?hook_flag_c,#{hook_flag_c},#{client_name}}' -d 1 '' ; "
     fi
