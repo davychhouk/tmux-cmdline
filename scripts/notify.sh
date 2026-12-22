@@ -30,6 +30,8 @@ dir=$(tmux show-option -gqv @tmux-cmdline-dir)
 [ -d "$dir" ] || exit 0
 base="$dir/$pid"
 lock="tmux-cmdline-$pid"
+# Turn signals into exits so EXIT traps release the worker and queue locks.
+trap 'exit 1' HUP INT TERM
 
 # The foreground alert owns every message while its command runs, then only its own.
 owned() {
@@ -85,12 +87,13 @@ case $event in
   status)
     message=${3#x}
     tmux display-message -c "$client" -d 1 ''
-    ! owned || exit 0
     # Give a command-error hook for this message time to mark it.
     sleep 0.2
     level=info
-    if [ "$(cat "$base.error" 2>/dev/null)" = "$message" ]; then level=error; fi
-    rm -f "$base.error"
+    if [ "$(cat "$base.error" 2>/dev/null)" = "$message" ]; then
+      level=error
+      rm -f "$base.error"
+    fi
     case "$message" in
       ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
       'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
@@ -103,19 +106,19 @@ case $event in
       if [ "$6" != x1 ]; then
         # Expand against the original target, which the hook does not apply.
         target=${7#x}
-        message=$(tmux display-message -p -c "$client" ${target:+-t "$target"} -F "$message")
+        message=$(tmux display-message -p -c "$client" ${target:+-t "$target"} -F "$message" 2>/dev/null) ||
+          message=$(tmux display-message -p -c "$client" -F "$message")
       fi
       case "$message" in
         '' | ' '?\ Saving... | ' '?\ Restoring...) exit 0 ;;
         'Tmux environment saved!' | 'Tmux restore complete!') level=success ;;
         *) level=info ;;
       esac
-      ! owned || exit 0
     else
       level=error
       message=$(tmux show-messages | awk -v client="$client" '
         $2 ~ /^client-[0-9]+$/ && $3 == "message:" {exit}
-        $2 == client && $3 == "message:" {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
+        $2 == client && $3 == "message:" && NF > 3 {sub(/^[^ ]+ [^ ]+ message: /, ""); print; exit}')
       ! owned || exit 0
       if [ "${3-}" = mark ]; then
         printf '%s' "$message" >"$base.error"
@@ -137,6 +140,8 @@ message=$(printf '%s' "$message" | LC_ALL=C tr -d '[:cntrl:]' | cut -c 1-2048)
 [ -n "$message" ] || exit 0
 tmux wait-for -L "$lock"
 trap 'tmux wait-for -U "$lock"' EXIT
+# Explicit alerts never reach the message log, so the foreground cannot own them.
+case $event in status | after-display-message | command-error) if owned; then exit 0; fi ;; esac
 # The batch may hold the previous message once delivery starts immediately.
 if [ "$(cat "$base.batch" "$base.pending" 2>/dev/null | tail -n 1)" != "$level $message" ]; then
   if [ -f "$base.pending" ] && [ "$(wc -l <"$base.pending")" -ge 32 ]; then

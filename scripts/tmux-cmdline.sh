@@ -34,12 +34,16 @@ elif [ "$1" = alert ]; then
   trap 'rm -f "$command_file.active"' EXIT
 
   # The log is newest first: keep this client's messages since the popup opened.
+  # notify.sh takes the same lock, so no message falls between this read and the write.
+  lock="tmux-cmdline-$(basename "$command_file")"
+  tmux wait-for -L "$lock"
   messages=$(tmux show-messages | awk -v start="$binary $command_file" -v tag=" $client message: " '
     index($0, start) { exit }
-    i = index($0, tag) { m[n++] = substr($0, i + length(tag)) }
+    i = index($0, tag) { s = substr($0, i + length(tag)); if (s != "") m[n++] = s }
     END { while (n) print m[--n] }')
   # Execution is over: from now on only the messages shown here belong to the alert.
   printf '%s\n' "$messages" >"$command_file.active"
+  tmux wait-for -U "$lock"
 fi
 
 show_alert() {
@@ -128,10 +132,12 @@ if [ "$1" = save ]; then
 
   # Keep the save outside the popup so dismissing it cannot interrupt the write.
   marker="$2.saving"
+  progress="$2.progress"
   umask 077
   : >"$marker"
-  trap 'rm -f "$marker"' EXIT
-  show_alert info 'Saving...' "$marker" &
+  : >"$progress"
+  trap 'rm -f "$marker" "$progress"' EXIT
+  show_alert info 'Saving...' "$progress" &
   popup=$!
   if save_session; then
     level=success
@@ -140,7 +146,8 @@ if [ "$1" = save ]; then
     level=error
     messages='Tmux environment save failed!'
   fi
-  rm -f "$marker"
+  # Keep $marker until the result popup closes, so queued alerts cannot take its place.
+  rm -f "$progress"
   wait "$popup" || true
   show_alert "$level" "$messages"
   exit 0
@@ -169,7 +176,8 @@ fi
 accent=$(opt accent '#{@thm_blue}' cyan)
 if [ "$1" = confirm ]; then
   marker="$(tmux show-option -gqv @tmux-cmdline-dir)/$(tmux display-message -p -c "$2" '#{client_pid}').confirm"
-  : >"$marker"
+  # The marker only defers alerts; confirmation must work without it.
+  : >"$marker" 2>/dev/null || true
   trap 'rm -f "$marker"' EXIT
   question="Close pane $4?"
   size=$(tmux display-message -p -c "$2" '#{client_width}x#{client_height}')
