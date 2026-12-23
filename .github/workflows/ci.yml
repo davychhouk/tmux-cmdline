@@ -11,12 +11,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  confirmation:
+  popups:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: sh tests/confirm.sh
+      - run: sh tests/alerts.sh
+      - run: sh tests/queue.sh
+      - run: sh tests/save.sh
 
   build:
     strategy:

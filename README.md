@@ -21,7 +21,8 @@ with `Tab`, and search your command history by typing a prefix and pressing `Up`
 - **Command history** — `Up`/`Down` (or `Ctrl-p`/`Ctrl-n`) cycle past
   commands, filtered by what you've typed, persisted across popups and tmux
   restarts.
-- **Alerts** — tmux status messages and errors appear in the top-right corner.
+- **Alerts** — command results and tmux messages appear in the top-right
+  corner instead of the status line.
 - **Pane confirmation** — the default `prefix + x` binding opens a centered
   `y/n` prompt before closing the active pane.
 - **Theming** — Catppuccin-aware colors, prompt, title, border, and width via
@@ -135,20 +136,84 @@ set -g @tmux-cmdline-border "rounded"           # popup border lines
 
 ## Alerts
 
-Messages and errors from a command run through the popup (e.g.
-`can't find window`, `display-message` output, parse errors) are shown in a
-notification alert in the top-right corner. It closes after a timeout or on any
-key.
+Messages and errors appear in a top-right popup as soon as they arrive,
+instead of on the status line. Commands run with `prefix + :` report their
+own results. Everything else uses the same popup: `display-message` from
+scripts and plugins (including tmux-resurrect restore messages), errors from
+key bindings such as `No next window`, bell, activity and silence alerts, and
+errors from modes and background commands. Format queries
+(`display-message -p`) stay silent.
+
+Coverage depends on the tmux version:
+
+| tmux      | Captured                                    |
+| --------- | ------------------------------------------- |
+| 3.7+      | every message; none reaches the status line |
+| 3.5 – 3.6 | `display-message` and key-binding errors    |
+| 3.3 – 3.4 | `display-message` only                      |
+
+On tmux 3.7 and newer, the plugin wraps `message-format` so a message draws
+as your normal status line and is queued from there. Your original format is
+kept in `@tmux-cmdline-message-format` and used again for prompts and
+whenever alerts are off. Only the first status line is covered. Errors that
+bypass the `command-error` hook, such as mode errors, use the info color.
+
+Alerts follow the client tmux selected, including an explicit `-c` target.
+The plugin waits during prefix sequences, native status prompts and
+tmux-cmdline confirmations. If another popup occupies the client, the
+worker retries once a second until it can show the alert.
+
+Each client has a pending queue of up to 32 entries and one batch in progress.
+Consecutive duplicates collapse. Different severities appear in separate
+popups. When the queue fills, a warning replaces older entries. Messages are
+limited to 2,048 characters each. A line count indicates when the popup
+cannot fit all the text.
+
+**A visible popup takes focus and consumes the key that dismisses it.** A
+keystroke typed as it opens can be lost. Set `@tmux-cmdline-background` to
+`off` to keep only the command-line popups and tmux's native messages.
 
 ```tmux
 set -g @tmux-cmdline-alert         "on"            # off keeps tmux's status-line message only
+set -g @tmux-cmdline-background    "on"            # off disables background popups
 set -g @tmux-cmdline-alert-timeout "3000"          # ms, max 25500
 set -g @tmux-cmdline-alert-error   "#{@thm_red}"   # border/title color on error
-set -g @tmux-cmdline-alert-info    "#{@thm_blue}"  # border/title color otherwise
+set -g @tmux-cmdline-alert-info    "#{@thm_blue}"  # ordinary messages
+set -g @tmux-cmdline-alert-success "#{@thm_green}" # save and restore completion
+set -g @tmux-cmdline-alert-warning "#{@thm_yellow}" # explicit warnings
 set -g @tmux-cmdline-alert-min-width  "40"         # cols or % of client width
 set -g @tmux-cmdline-alert-max-width  "80"         # cols or %; longer lines wrap
-set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are cut
+set -g @tmux-cmdline-alert-max-height "10"         # rows or %; extra lines are summarized
 ```
+
+### Plugin notifications
+
+Load tmux-cmdline after tmux-resurrect to show **Saving...** and the save
+result directly in the top-right popup. This applies to Resurrect's own save
+bindings (normally `prefix + Ctrl-s`). Custom bindings stay unchanged.
+The manual save reports success only if the script exits cleanly without
+diagnostics, writes to the save directory, and the latest snapshot contains pane, window and state records.
+Resurrect can reuse a previous snapshot if the layout is unchanged.
+Disabling background alerts restores Resurrect's native save messages.
+
+Continuum runs tmux-resurrect in quiet mode. To opt in to notifications for
+quiet saves, add the following to your tmux configuration. If you already
+use a post-save hook, add the conditional to your existing hook.
+
+```tmux
+set -g @resurrect-hook-post-save-all 'if [ "$SCRIPT_OUTPUT" = quiet ] && [ -z "${TMUX_CMDLINE_SAVING:-}" ]; then "$(tmux show-option -gqv @tmux-cmdline-notify)" success "Tmux environment saved!"; fi'
+```
+
+Other scripts can send an explicit `info`, `success`, `warning` or `error`
+alert. Pass a client name as the optional third argument.
+
+```sh
+"$(tmux show-option -gqv @tmux-cmdline-notify)" warning "Disk space is low"
+```
+
+Command errors and foreground results are read from `tmux show-messages`
+and need a nonzero `message-limit`. Command output shown in a pane, such as
+`run-shell` output, keeps its native presentation.
 
 ## Positioning
 
@@ -181,8 +246,9 @@ cargo build --release
 tmux run-shell "$PWD/tmux-cmdline.tmux"
 ```
 
-Run `cargo test` for the editor tests and `sh tests/confirm.sh` to test pane
-confirmation on isolated tmux servers. Rebuild after Rust changes and rerun
+Run `cargo test` for the editor tests. For the isolated tmux tests, run
+`sh tests/confirm.sh`, `sh tests/alerts.sh`, `sh tests/queue.sh` and
+`sh tests/save.sh`. Rebuild after Rust changes and rerun
 `tmux run-shell` after editing `tmux-cmdline.tmux`. Changes to
 `scripts/tmux-cmdline.sh` take effect the next time you open the prompt.
 
