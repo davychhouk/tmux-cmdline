@@ -9,6 +9,11 @@ inner() { tmux -f /dev/null -S "$tmp/inner" "$@"; }
 cleanup() {
   inner kill-server 2>/dev/null || true
   outer kill-server 2>/dev/null || true
+  # Notification workers can outlive the server and write while rm runs.
+  for _ in $(seq 50); do
+    if rm -rf "$tmp" 2>/dev/null; then return 0; fi
+    sleep 0.1
+  done
   rm -rf "$tmp"
 }
 trap cleanup EXIT
