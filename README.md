@@ -192,7 +192,7 @@ Load tmux-cmdline after tmux-resurrect to show **Saving...** and the save
 result directly in the top-right popup. This applies to Resurrect's own save
 bindings (normally `prefix + Ctrl-s`). Custom bindings stay unchanged.
 The manual save reports success only if the script exits cleanly without
-diagnostics and the latest snapshot contains pane, window and state records.
+diagnostics, writes to the save directory, and the latest snapshot contains pane, window and state records.
 Resurrect can reuse a previous snapshot if the layout is unchanged.
 Disabling background alerts restores Resurrect's native save messages.
 

@@ -105,6 +105,7 @@ show_alert() {
 }
 
 # Resurrect can exit zero after a write error and can reuse an identical snapshot.
+# Either way it writes a new file to the directory, so an unchanged mtime means no save.
 save_session() {
   TMUX_CMDLINE_SAVING=1 "$save" quiet 2>"$marker" || return 1
   [ ! -s "$marker" ] || return 1
@@ -116,7 +117,7 @@ save_session() {
     dir=$(printf '%s\n' "$dir" | awk -v host="$(hostname)" '
       {gsub(/~|\$HOME/, ENVIRON["HOME"]); gsub(/\$HOSTNAME/, host); print}')
   fi
-  [ -s "$dir/last" ] && awk -F '\t' '
+  [ -n "$(find "$dir/." -maxdepth 0 -newer "$marker")" ] && [ -s "$dir/last" ] && awk -F '\t' '
     $1 == "pane" {pane=1}
     $1 == "window" {window=1}
     $1 == "state" {state=1}
